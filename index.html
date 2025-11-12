@@ -1,0 +1,302 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>K-Means - CENTROIDS MOVE</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; background: #f0f2f5; padding: 20px; }
+    .container { max-width: 900px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+    h1 { text-align: center; color: #2c3e50; margin-bottom: 20px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-bottom: 15px; }
+    button, input { padding: 10px 14px; font-size: 15px; border: 1px solid #ccc; border-radius: 6px; }
+    button { background: #3498db; color: white; cursor: pointer; font-weight: bold; }
+    button:hover:not(:disabled) { background: #2980b9; }
+    button:disabled { background: #95a5a6; cursor: not-allowed; }
+    .note { text-align: center; font-size: 15px; color: #e67e22; margin: 10px 0; font-weight: bold; }
+    #stepInfo { text-align: center; padding: 12px; background: #ecf0f1; border-radius: 8px; margin: 15px 0; font-weight: bold; }
+    canvas { border: 2px solid #ddd; border-radius: 8px; margin-top: 10px; cursor: crosshair; }
+    #centroidsInfo { 
+      margin-top: 15px; 
+      padding: 12px; 
+      background: #f8f9fa; 
+      border-radius: 8px; 
+      font-family: monospace; 
+      font-size: 14px; 
+      line-height: 1.6;
+    }
+    .centroid-item { margin: 4px 0; }
+    .color-box {
+      display: inline-block;
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>K-Means Clustering (Centroids Move!)</h1>
+
+    <div class="controls">
+      <input type="number" id="kInput" value="3" min="1" max="5" />
+      <label>K</label>
+      <input type="number" id="pointsInput" value="120" min="50" max="300" step="10" />
+      <label>Points</label>
+      <button id="generateBtn">Generate Data</button>
+      <button id="startBtn" disabled>Click to Choose Centroids</button>
+      <button id="nextBtn" disabled>Next Step</button>
+      <button id="resetBtn">Reset</button>
+    </div>
+
+    <div class="note" id="clickNote" style="display:none;">
+      Click to place <strong><span id="remaining">3</span></strong> centroid(s)...
+    </div>
+
+    <div id="stepInfo">Click <strong>Generate Data</strong> to begin.</div>
+
+    <canvas id="chart"></canvas>
+
+    <div id="centroidsInfo">
+      <strong>Centroids:</strong><br>
+      <span style="color:#777;">(Click to place centroids)</span>
+    </div>
+  </div>
+
+  <script>
+    // === GLOBALS ===
+    const canvas = document.getElementById('chart');
+    let chart;
+    let points = [], centroids = [], clusters = [];
+    let k = 3, placing = false, placed = 0;
+    let iteration = 0;
+
+    const COLORS = ['#e74c3c', '#3498db', '#f1c40f', '#2ecc71', '#9b59b6'];
+
+    // === INIT CHART ===
+    function init() {
+      if (chart) chart.destroy();
+      chart = new Chart(canvas, {
+        type: 'scatter',
+        data: { datasets: [] },
+        options: {
+          responsive: true,
+          scales: { x: { min: 0, max: 10 }, y: { min: 0, max: 10 } },
+          plugins: { legend: false, tooltip: false },
+          animation: { duration: 800 }
+        }
+      });
+    }
+
+    // === GENERATE DATA ===
+    function generateData() {
+      points = [];
+      const centers = [];
+      for (let i = 0; i < k; i++) {
+        centers.push({ x: 2 + Math.random() * 6, y: 2 + Math.random() * 6 });
+      }
+      const n = document.getElementById('pointsInput').value;
+      for (let i = 0; i < n; i++) {
+        const c = centers[Math.floor(Math.random() * k)];
+        const angle = Math.random() * Math.PI * 2;
+        const r = Math.random() * 1.2;
+        points.push({ x: c.x + r * Math.cos(angle), y: c.y + r * Math.sin(angle) });
+      }
+    }
+
+    // === DISTANCE ===
+    function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+    // === ASSIGN POINTS TO NEAREST CENTROID ===
+    function assign() {
+      clusters = points.map(p => {
+        let min = Infinity, idx = 0;
+        centroids.forEach((c, i) => {
+          const d = dist(p, c);
+          if (d < min) { min = d; idx = i; }
+        });
+        return idx;
+      });
+    }
+
+    // === UPDATE CENTROIDS TO MEAN OF CLUSTER ===
+    function updateCentroids() {
+      const sums = Array.from({ length: k }, () => ({ x: 0, y: 0, count: 0 }));
+      
+      points.forEach((p, i) => {
+        const cluster = clusters[i];
+        sums[cluster].x += p.x;
+        sums[cluster].y += p.y;
+        sums[cluster].count++;
+      });
+
+      return sums.map(s => ({
+        x: s.count > 0 ? s.x / s.count : centroids[sums.indexOf(s)].x || Math.random() * 10,
+        y: s.count > 0 ? s.y / s.count : centroids[sums.indexOf(s)].y || Math.random() * 10
+      }));
+    }
+
+    // === UPDATE CENTROID INFO ===
+    function updateCentroidsInfo() {
+      const infoDiv = document.getElementById('centroidsInfo');
+      if (centroids.length === 0) {
+        infoDiv.innerHTML = '<strong>Centroids:</strong><br><span style="color:#777;">(Click to place centroids)</span>';
+        return;
+      }
+
+      let html = '<strong>Centroids:</strong><br>';
+      centroids.forEach((c, i) => {
+        const color = COLORS[i % COLORS.length];
+        html += `
+          <div class="centroid-item">
+            <span class="color-box" style="background:${color};"></span>
+            Cluster ${i + 1}: (${c.x.toFixed(3)}, ${c.y.toFixed(3)})
+          </div>`;
+      });
+      infoDiv.innerHTML = html;
+    }
+
+    // === DRAW CHART ===
+    function draw() {
+      const datasets = [];
+
+      // === POINTS: COLORED BY CLUSTER ===
+      for (let i = 0; i < k; i++) {
+        const clusterPoints = points.filter((_, idx) => clusters[idx] === i);
+        if (clusterPoints.length > 0) {
+          datasets.push({
+            data: clusterPoints,
+            backgroundColor: COLORS[i],
+            pointRadius: 5
+          });
+        }
+      }
+
+      // === CENTROIDS: SAME COLOR, STAR SHAPE ===
+      datasets.push({
+        data: centroids.map(c => ({ x: c.x, y: c.y })),
+        backgroundColor: centroids.map((_, i) => COLORS[i % COLORS.length]),
+        pointRadius: 16,
+        pointStyle: 'star',
+        borderColor: '#000',
+        borderWidth: 2
+      });
+
+      chart.data.datasets = datasets;
+      chart.update();
+      updateCentroidsInfo();
+    }
+
+    // === NEXT STEP: ASSIGN OR UPDATE CENTROIDS ===
+    function nextStep() {
+      if (iteration === 0) {
+        // First step: assign points to initial centroids
+        assign();
+        draw();
+        iteration++; // FIXED: Increment iteration
+        document.getElementById('stepInfo').innerHTML = '<strong>Step 1:</strong> Points assigned to nearest centroid.';
+      } else {
+        // Subsequent steps: update centroids → reassign
+        const oldCentroids = [...centroids];
+        centroids = updateCentroids();
+        assign();
+        draw();
+
+        // Show movement
+        const moved = oldCentroids.some((old, i) => 
+          Math.abs(old.x - centroids[i].x) > 0.01 || Math.abs(old.y - centroids[i].y) > 0.01
+        );
+
+        iteration++;
+        document.getElementById('stepInfo').innerHTML = 
+          `<strong>Iteration ${iteration}:</strong> Centroids moved. ` +
+          (moved ? 'Moving...' : 'Converged!');
+      }
+    }
+
+    // === CLICK TO PLACE CENTROID ===
+    canvas.addEventListener('click', e => {
+      if (!placing || placed >= k) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = chart.scales.x.getValueForPixel(e.clientX - rect.left);
+      const y = chart.scales.y.getValueForPixel(e.clientY - rect.top);
+      if (x < 0 || x > 10 || y < 0 || y > 10) return;
+
+      centroids.push({ x, y });
+      placed++;
+      document.getElementById('remaining').textContent = k - placed;
+
+      // Show gray points + colored centroids
+      chart.data.datasets = [
+        { data: points, backgroundColor: '#95a5a6', pointRadius: 4 },
+        {
+          data: centroids.map(c => ({ x: c.x, y: c.y })),
+          backgroundColor: centroids.map((_, i) => COLORS[i % COLORS.length]),
+          pointRadius: 16,
+          pointStyle: 'star',
+          borderColor: '#000',
+          borderWidth: 2
+        }
+      ];
+      chart.update();
+      updateCentroidsInfo();
+
+      if (placed === k) {
+        placing = false;
+        document.getElementById('clickNote').style.display = 'none';
+        document.getElementById('nextBtn').disabled = false;
+        document.getElementById('startBtn').disabled = true;
+        iteration = 0;
+        document.getElementById('stepInfo').textContent = 'All centroids placed! Click "Next Step" to begin.';
+      }
+    });
+
+    // === BUTTONS ===
+    document.getElementById('generateBtn').onclick = () => {
+      k = Math.min(parseInt(document.getElementById('kInput').value) || 3, 5);
+      generateData();
+      centroids = []; clusters = []; placed = 0; iteration = 0;
+      init();
+      chart.data.datasets = [{ data: points, backgroundColor: '#95a5a6', pointRadius: 4 }];
+      chart.update();
+      updateCentroidsInfo();
+      document.getElementById('startBtn').disabled = false;
+      document.getElementById('nextBtn').disabled = true;
+      document.getElementById('stepInfo').textContent = 'Click "Click to Choose Centroids"';
+    };
+
+    document.getElementById('startBtn').onclick = () => {
+      placing = true;
+      placed = 0;
+      centroids = [];
+      chart.data.datasets = [{ data: points, backgroundColor: '#95a5a6', pointRadius: 4 }];
+      chart.update();
+      updateCentroidsInfo();
+      document.getElementById('clickNote').style.display = 'block';
+      document.getElementById('remaining').textContent = k;
+      document.getElementById('startBtn').disabled = true;
+    };
+
+    document.getElementById('nextBtn').onclick = nextStep;
+
+    document.getElementById('resetBtn').onclick = () => {
+      init();
+      placing = placed = iteration = 0;
+      centroids = []; clusters = [];
+      updateCentroidsInfo();
+      document.getElementById('startBtn').disabled = true;
+      document.getElementById('nextBtn').disabled = true;
+      document.getElementById('clickNote').style.display = 'none';
+      document.getElementById('stepInfo').textContent = 'Click "Generate Data" to begin.';
+    };
+
+    // === START ===
+    init();
+    updateCentroidsInfo();
+  </script>
+</body>
+</html>
